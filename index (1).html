@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Read and run</title>
+<meta name="claude:search" content="A read-aloud player that speaks a text file or pasted text while an auto-playing three-lane runner game, or your own video, plays underneath. Has voice, speed and sentence skip controls.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);--bg:#eef3ff;--ink:#141c3a;--hi:#ffd43b;--btn:#2b49d6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10173a;--ink:#eef3ff;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10173a;--ink:#eef3ff;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;max-width:520px;margin:0 auto;padding:0 10px}
+#now{flex:0 0 27%;overflow:auto;font-size:1.35rem;font-weight:700;padding:8px 0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:3px 0}
+button,select,label.f{font:inherit;border:0;border-radius:8px;padding:6px 10px;background:var(--btn);color:#fff;cursor:pointer}
+#play{background:var(--hi);color:#141c3a;font-weight:700;min-width:80px}
+input[type=file]{display:none}
+textarea{width:100%;height:48px;font:inherit;background:transparent;color:inherit;border:1px solid var(--btn);border-radius:8px}
+#stage{flex:1;min-height:0;position:relative;border-radius:12px;overflow:hidden;margin:4px 0 8px}
+[hidden]{display:none!important}canvas,video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#now{position:absolute;z-index:2;left:8px;right:8px;top:35%;max-height:45%;overflow:auto;padding:8px 12px;border-radius:10px;background:rgba(0,0,0,.65);color:#fff;text-align:center;pointer-events:none}
+#stage{margin-top:8px}
+</style></head><body>
+<div class="row">
+<button id="play">Play</button><button id="back">Back</button><button id="next">Skip</button>
+<select id="rate" aria-label="Speed"><option>1</option><option selected>1.25</option><option>1.5</option><option>1.75</option><option>2</option></select>
+<span id="pos"></span></div>
+<div class="row"><label class="f">Load text file<input id="txt" type="file" accept=".txt,text/plain"></label>
+<label class="f">Use my own video<input id="vid" type="file" accept="video/*"></label>
+<select id="voice" aria-label="Voice" style="max-width:100%"></select></div>
+<div class="row"><input id="yt" placeholder="Paste a YouTube link" aria-label="YouTube link" style="flex:1;font:inherit"><button id="go">Show video</button></div>
+<textarea id="paste" placeholder="Or paste text here" aria-label="Paste text"></textarea>
+<div id="stage"><canvas id="c"></canvas><div id="now">Load your .txt file or paste text, then press Play.</div><video id="v" muted loop playsinline hidden></video><iframe id="f" title="YouTube video" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" style="position:absolute;inset:0;width:100%;height:100%;border:0" hidden></iframe></div>
+<script>
+const $=id=>document.getElementById(id),syn=window.speechSynthesis;
+let parts=[],i=0,on=false,run=0,voices=[],key='';
+function load(t){stop();parts=(t.match(/[^.?!\n]+[.?!]*["”’)]*\s*/g)||[]).map(s=>s.trim()).filter(Boolean)
+ .flatMap(s=>s.match(/.{1,220}(\s|$)/g)||[s]);
+ key='pos:'+parts.length+':'+t.length;i=0;try{i=Math.min(+localStorage.getItem(key)||0,parts.length-1)}catch(e){}show()}
+function show(){if(!parts.length){$('now').textContent='Load your .txt file or paste text, then press Play.';$('pos').textContent='';return}
+ i=Math.max(0,Math.min(i,parts.length-1));$('now').textContent=parts[i];$('pos').textContent=(i+1)+' / '+parts.length;
+ try{localStorage.setItem(key,i)}catch(e){}}
+function speak(){const me=++run;syn.cancel();show();const u=new SpeechSynthesisUtterance(parts[i]);
+ u.rate=+$('rate').value;const v=voices[$('voice').value];if(v){u.voice=v;u.lang=v.lang}
+ u.onend=()=>{if(me!==run||!on)return;if(i<parts.length-1){i++;speak()}else stop()};
+ u.onerror=e=>{if(me===run){stop();$('pos').textContent='Voice failed. Try another voice or browser.'}};syn.speak(u)}
+function stop(){on=false;run++;if(syn)syn.cancel();$('play').textContent='Play';$('v').pause()}
+$('play').onclick=()=>{if(on)return stop();if(!parts.length)return;if(!syn){$('now').textContent='This browser can’t read aloud. Open the page in Chrome or Safari.';return}
+ on=true;$('play').textContent='Pause';if(!$('v').hidden)$('v').play();speak()};
+$('back').onclick=()=>{i--;on?speak():show()};$('next').onclick=()=>{i++;on?speak():show()};
+$('rate').onchange=$('voice').onchange=()=>{if(on)speak()};
+$('txt').onchange=async e=>{const f=e.target.files[0];if(f)load(await f.text())};
+$('paste').oninput=e=>load(e.target.value);
+$('vid').onchange=e=>{const f=e.target.files[0];if(!f)return;const v=$('v');v.src=URL.createObjectURL(f);v.hidden=false;$('f').hidden=true;$('f').src='';$('c').hidden=true;if(on)v.play()};
+function getVoices(){if(!syn)return;voices=syn.getVoices().filter(v=>v.lang.startsWith('en'));
+ $('voice').replaceChildren(...voices.map((v,n)=>new Option(v.name,n)))}
+getVoices();if(syn)syn.onvoiceschanged=getVoices;
+
+$('go').onclick=()=>{if(location.protocol==='file:'){$('now').textContent='YouTube won’t play from a saved file. Open your github.io web address instead.';return}
+ const m=$('yt').value.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);
+ if(!m){$('now').textContent='That doesn’t look like a YouTube video link.';return}
+ $('v').pause();$('v').hidden=true;$('c').hidden=true;$('f').hidden=false;
+ $('f').src='https://www.youtube.com/embed/'+m[1]+'?origin='+encodeURIComponent(location.origin)+'&autoplay=1&mute=1&loop=1&playsinline=1&playlist='+m[1]};
+
+// original auto-playing runner
+const c=$('c'),g=c.getContext('2d');let W,H,lane=1,x=1,jump=0,items=[],t=0,score=0,last=0,off=0;
+function poly(col,p){g.fillStyle=col;g.beginPath();p.forEach(([a,b],n)=>n?g.lineTo(a,b):g.moveTo(a,b));g.fill()}
+// z: 0 = horizon, 1 = player
+const Y=z=>H*.18+H*.66*z*z,S=z=>.12+.88*z*z,X=(l,z)=>W/2+(l-1)*W*.3*S(z);
+function box(col,l,z,w,h,lift=0){const s=S(z),bw=W*w*s,bh=H*h*s;g.fillStyle=col;g.beginPath();const px=X(l,z)-bw/2,py=Y(z)-bh-lift*s,r=Math.min(bw,bh)*.45;
+ if(g.roundRect)g.roundRect(px,py,bw,bh,r);else g.rect(px,py,bw,bh);g.fill()}
+function dot(col,px,py,r){g.fillStyle=col;g.beginPath();g.arc(px,py,r,0,7);g.fill()}
+function frame(now){requestAnimationFrame(frame);const dt=Math.min((now-last)/1000,.05);last=now;
+ if(c.hidden)return;if(c.width!==c.clientWidth||c.height!==c.clientHeight){c.width=c.clientWidth;c.height=c.clientHeight}W=c.width;H=c.height;
+ t-=dt;off=(off+dt*.8)%1;
+ if(t<0){t=.55;const l=Math.random()*3|0,r=Math.random();items.push({l,z:0,k:r<.4?'coin':r<.75?'train':'bar'})}
+ items.forEach(o=>o.z+=dt*.55);items=items.filter(o=>o.z<1.25);
+ const danger=items.find(o=>o.l===lane&&o.z>.55&&o.z<.95&&o.k!=='coin');
+ if(danger){if(danger.k==='bar'){if(!jump)jump=.001}else{lane=[0,1,2].filter(l=>Math.abs(l-lane)===1&&!items.some(o=>o.l===l&&o.k==='train'&&o.z>.4&&o.z<1.1))[0]??lane}}
+ items=items.filter(o=>{if(o.k==='coin'&&o.l===lane&&o.z>.95){score++;return false}return true});
+ x+=(lane-x)*Math.min(dt*12,1);if(jump){jump+=dt*1.6;if(jump>1)jump=0}
+ const sky=g.createLinearGradient(0,0,0,Y(0));sky.addColorStop(0,'#8fd3ff');sky.addColorStop(1,'#ffd1ec');g.fillStyle=sky;g.fillRect(0,0,W,H);
+ for(let n=0;n<4;n++){const cx=(n*W*.31+now*.008)%(W+80)-40,cy=H*(.05+(n%2)*.05);for(let k=0;k<3;k++)dot('#fff',cx+k*16,cy+(k===1?-6:0),13)}
+ g.fillStyle='#b8f2c9';g.fillRect(0,Y(0),W,H);
+ poly('#ffb3cf',[[X(-.5,0),Y(0)],[X(2.5,0),Y(0)],[X(2.5,1.3),H+99],[X(-.5,1.3),H+99]]);
+ for(let n=0;n<12;n++){const z=(n+off*1)/10;g.fillStyle=n%2?'#ffffff':'#ff7aa8';g.fillRect(X(-.45,z),Y(z),X(2.45,z)-X(-.45,z),5*S(z));
+  for(const side of[-1.1,3.1]){box('#fff',side,z,.018,.2);const px=X(side,z),py=Y(z)-H*.23*S(z),r=W*.09*S(z),col=['#ff5c8a','#ffd43b','#9775fa'][n%3];dot(col,px,py,r);dot('#fff',px,py,r*.62);dot(col,px,py,r*.3)}}
+ for(let l=0;l<3;l++)for(const d of[-.3,.3])poly('#dfe6ee',[[X(l+d,0),Y(0)],[X(l+d,0)+1,Y(0)],[X(l+d,1.3)+5,H+99],[X(l+d,1.3),H+99]]);
+ const me=()=>{const h=Math.sin(jump*Math.PI)*H*.17,leg=Math.sin(now/60)*H*.012;
+  box('#22305c',x-.12,1,.04,.06+leg/H,h);box('#22305c',x+.12,1,.04,.06-leg/H,h);
+  box('#38d9a9',x,1,.15,.17,h+H*.05);box('#ffffff',x,1,.15,.025,h+H*.11);dot('#38d9a9',X(x,1),Y(1)-h-H*.23,W*.055);box('#ff5c8a',x,1,.14,.02,h+H*.255)};
+ let drawn=false;
+ [...items].sort((a,b)=>a.z-b.z).forEach(o=>{if(!drawn&&o.z>1){me();drawn=true}
+  if(o.k==='train'){box('#a9713f',o.l,o.z,.25,.19);box('#fff0f6',o.l,o.z,.25,.07,H*.16);dot('#e03131',X(o.l,o.z),Y(o.z)-H*.25*S(o.z),W*.035*S(o.z))}
+  else if(o.k==='bar'){box('#e03131',o.l,o.z,.25,.05);box('#fff',o.l,o.z,.05,.05)}
+  else{g.fillStyle='#ffe066';g.beginPath();g.arc(X(o.l,o.z),Y(o.z)-20*S(o.z),12*S(o.z),0,7);g.fill()}});
+ if(!drawn)me();g.fillStyle='#141c3a';g.font='bold 18px system-ui';g.fillText('Coins '+score,10,24)}
+requestAnimationFrame(frame);
+</script></body></html>
